@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drohnen Simulator</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #87ceeb; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; }
+ 
+#hud {
+  position: fixed; top: 16px; left: 16px;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none; user-select: none;
+}
+.hud-box {
+  background: rgba(0,0,0,.48);
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 8px;
+  padding: 8px 14px;
+  color: #fff;
+  backdrop-filter: blur(6px);
+  min-width: 120px;
+}
+.hud-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1.5px; opacity: .55; }
+.hud-val   { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.hud-unit  { font-size: 11px; opacity: .7; }
+ 
+#compass {
+  position: fixed; top: 16px; right: 16px;
+  width: 90px; height: 90px;
+}
+ 
+#altbar-wrap {
+  position: fixed; top: 50%; right: 108px;
+  transform: translateY(-50%);
+  width: 12px; height: 190px;
+  background: rgba(0,0,0,.4);
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 6px; overflow: hidden;
+}
+#altbar {
+  position: absolute; bottom: 0; width: 100%; height: 0%;
+  background: linear-gradient(to top, #43a047, #1e88e5);
+  border-radius: 6px;
+}
+ 
+#hint {
+  position: fixed; bottom: 16px; left: 16px;
+  background: rgba(0,0,0,.52);
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: #fff; font-size: 12px; line-height: 2;
+  backdrop-filter: blur(6px);
+}
+.kbd {
+  display: inline-block;
+  background: rgba(255,255,255,.14);
+  border: 1px solid rgba(255,255,255,.32);
+  border-radius: 3px;
+  padding: 0 5px; font-size: 11px; font-family: monospace;
+}
+ 
+#settings-btn {
+  position: fixed; bottom: 16px; right: 16px;
+  background: rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.22);
+  color: #fff; border-radius: 8px;
+  padding: 9px 18px; font-size: 13px; cursor: pointer;
+  backdrop-filter: blur(6px); transition: background .15s;
+}
+#settings-btn:hover { background: rgba(20,20,20,.8); }
+ 
+#settings {
+  position: fixed; bottom: 60px; right: 16px;
+  background: rgba(10,10,10,.78);
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 12px;
+  padding: 18px 20px;
+  color: #fff; width: 275px;
+  display: none;
+  backdrop-filter: blur(12px);
+}
+#settings h3 {
+  margin-bottom: 14px; font-size: 14px; letter-spacing: .5px;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  padding-bottom: 9px;
+}
+.srow { margin-bottom: 13px; }
+.slabel { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
+.sval { color: #4fc3f7; font-weight: 700; }
+input[type=range] { width: 100%; accent-color: #4fc3f7; cursor: pointer; }
+ 
+#battery-wrap {
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+  pointer-events: none;
+}
+#battery {
+  background: rgba(0,0,0,.48);
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 8px;
+  padding: 6px 14px;
+  color: #fff; font-size: 11px;
+  backdrop-filter: blur(6px);
+  display: flex; align-items: center; gap: 8px;
+}
+#bat-bar-outer {
+  width: 80px; height: 10px;
+  background: rgba(255,255,255,.12);
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 3px; overflow: hidden;
+}
+#bat-bar {
+  height: 100%; width: 100%;
+  background: #43a047;
+  border-radius: 3px;
+  transition: background .5s;
+}
+</style>
+</head>
+<body>
+ 
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-box">
+    <div class="hud-label">Höhe</div>
+    <div><span class="hud-val" id="h-alt">0.0</span> <span class="hud-unit">m</span></div>
+  </div>
+  <div class="hud-box">
+    <div class="hud-label">Geschwindigkeit</div>
+    <div><span class="hud-val" id="h-spd">0.0</span> <span class="hud-unit">km/h</span></div>
+  </div>
+  <div class="hud-box">
+    <div class="hud-label">Richtung</div>
+    <div class="hud-val" id="h-dir">N</div>
+  </div>
+</div>
+ 
+<!-- Battery -->
+<div id="battery-wrap">
+  <div id="battery">
+    <span>Akku</span>
+    <div id="bat-bar-outer"><div id="bat-bar"></div></div>
+    <span id="bat-pct">100%</span>
+  </div>
+</div>
+ 
+<!-- Compass -->
+<canvas id="compass"></canvas>
+ 
+<!-- Altitude bar -->
+<div id="altbar-wrap" title="Relative Höhe"><div id="altbar"></div></div>
+ 
+<!-- Controls hint -->
+<div id="hint">
+  <span class="kbd">W</span> Vorwärts &nbsp; <span class="kbd">S</span> Rückwärts<br>
+  <span class="kbd">A</span> Links drehen &nbsp; <span class="kbd">D</span> Rechts drehen<br>
+  <span class="kbd">Leertaste</span> Steigen &nbsp; <span class="kbd">Shift</span> Sinken
+</div>
+ 
+<!-- Settings -->
+<button id="settings-btn" onclick="toggleSettings()">⚙ Einstellungen</button>
+<div id="settings">
+  <h3>⚙ Drohnen-Eigenschaften</h3>
+ 
+  <div class="srow">
+    <div class="slabel"><span>Höchstgeschwindigkeit</span><span class="sval" id="v-spd">30</span></div>
+    <input type="range" id="r-spd" min="5" max="80" value="30" oninput="applySettings()">
+  </div>
+  <div class="srow">
+    <div class="slabel"><span>Beschleunigung</span><span class="sval" id="v-acc">15</span></div>
+    <input type="range" id="r-acc" min="2" max="50" value="15" oninput="applySettings()">
+  </div>
+  <div class="srow">
+    <div class="slabel"><span>Drehgeschwindigkeit (°/s)</span><span class="sval" id="v-rot">90</span></div>
+    <input type="range" id="r-rot" min="20" max="240" value="90" oninput="applySettings()">
+  </div>
+  <div class="srow">
+    <div class="slabel"><span>Luftwiderstand</span><span class="sval" id="v-drg">2.0</span></div>
+    <input type="range" id="r-drg" min="0.5" max="8" step="0.5" value="2" oninput="applySettings()">
+  </div>
+  <div class="srow">
+    <div class="slabel"><span>Kamera-Abstand</span><span class="sval" id="v-cam">12</span></div>
+    <input type="range" id="r-cam" min="5" max="30" value="12" oninput="applySettings()">
+  </div>
+  <div class="srow">
+    <div class="slabel"><span>Akku-Verbrauch</span><span class="sval" id="v-bat">1.0×</span></div>
+    <input type="range" id="r-bat" min="0" max="3" step="0.5" value="1" oninput="applySettings()">
+  </div>
+</div>
+ 
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script>
+'use strict';
+ 
+// ── Settings ──────────────────────────────────────────────────────────────────
+let S = {
+  maxSpd  : 30,
+  acc     : 15,
+  rotSpd  : Math.PI / 2,   // rad/s
+  drag    : 2.0,
+  camDist : 12,
+  batDrain: 1.0
+};
+ 
+function toggleSettings() {
+  const el = document.getElementById('settings');
+  el.style.display = el.style.display === 'block' ? 'none' : 'block';
+}
+ 
+function applySettings() {
+  S.maxSpd   = +document.getElementById('r-spd').value;
+  S.acc      = +document.getElementById('r-acc').value;
+  S.rotSpd   = +document.getElementById('r-rot').value * Math.PI / 180;
+  S.drag     = +document.getElementById('r-drg').value;
+  S.camDist  = +document.getElementById('r-cam').value;
+  S.batDrain = +document.getElementById('r-bat').value;
+  document.getElementById('v-spd').textContent = S.maxSpd;
+  document.getElementById('v-acc').textContent = S.acc;
+  document.getElementById('v-rot').textContent = document.getElementById('r-rot').value;
+  document.getElementById('v-drg').textContent = S.drag.toFixed(1);
+  document.getElementById('v-cam').textContent = S.camDist;
+  document.getElementById('v-bat').textContent = S.batDrain.toFixed(1) + '×';
+}
+ 
+// ── Three.js ──────────────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.FogExp2(0x87ceeb, 0.006);
+ 
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 1400);
+ 
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+ 
+// ── Lighting ──────────────────────────────────────────────────────────────────
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.3);
+sun.position.set(200, 300, 150);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near   =  1;
+sun.shadow.camera.far    =  900;
+sun.shadow.camera.left   = -280;
+sun.shadow.camera.right  =  280;
+sun.shadow.camera.top    =  280;
+sun.shadow.camera.bottom = -280;
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0x6688bb, 0.6));
+scene.add(new THREE.HemisphereLight(0x9acce8, 0x3a6a1e, 0.45));
+ 
+// ── Terrain ───────────────────────────────────────────────────────────────────
+const TSIZE = 700, TSEGS = 110;
+const WATER_Y = -8;
+ 
+function ht(x, z) {
+  return (
+    Math.sin(x * 0.016) * 14 +
+    Math.sin(z * 0.013) * 18 +
+    Math.sin(x * 0.040 + z * 0.030) * 7 +
+    Math.cos(x * 0.023 + z * 0.019) * 9 +
+    Math.sin(x * 0.070) * 3 +
+    Math.cos(z * 0.055) * 4
+  );
+}
+ 
+const tgeo = new THREE.PlaneGeometry(TSIZE, TSIZE, TSEGS, TSEGS);
+tgeo.rotateX(-Math.PI / 2);
+{
+  const pos  = tgeo.attributes.position;
+  const cols = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const y = ht(x, z);
+    pos.setY(i, y);
+    // vertex colour: low = dark green, high = lighter / brownish
+    const t = Math.max(0, Math.min(1, (y + 22) / 52));
+    cols.push(0.12 + t * 0.26, 0.36 + t * 0.18, 0.06 + t * 0.08);
+  }
+  tgeo.computeVertexNormals();
+  tgeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+}
+const terrain = new THREE.Mesh(
+  tgeo,
+  new THREE.MeshLambertMaterial({ vertexColors: true })
+);
+terrain.receiveShadow = true;
+scene.add(terrain);
+ 
+// Water
+const water = new THREE.Mesh(
+  new THREE.PlaneGeometry(TSIZE, TSIZE),
+  new THREE.MeshLambertMaterial({ color: 0x1a6fa0, transparent: true, opacity: 0.78 })
+);
+water.rotation.x = -Math.PI / 2;
+water.position.y = WATER_Y;
+scene.add(water);
+ 
+// ── Trees ─────────────────────────────────────────────────────────────────────
+function mkTree(x, z) {
+  const g = new THREE.Group();
+  const th = 1.8 + Math.random() * 2.4;
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.27, th, 6),
+    new THREE.MeshLambertMaterial({ color: 0x5c3317 })
+  );
+  trunk.position.y = th / 2;
+  trunk.castShadow = true;
+  g.add(trunk);
+ 
+  const hue  = 0.28 + Math.random() * 0.07;
+  const lmat = new THREE.MeshLambertMaterial({
+    color: new THREE.Color().setHSL(hue, 0.72, 0.22 + Math.random() * 0.09)
+  });
+  for (let l = 0; l < 3; l++) {
+    const r    = (2.0 - l * 0.38) * (0.8 + Math.random() * 0.35);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, 2.6 + Math.random() * 0.6, 7), lmat);
+    cone.position.y = th + l * 1.15 + 1.3;
+    cone.castShadow = true;
+    g.add(cone);
+  }
+  g.position.set(x, ht(x, z), z);
+  return g;
+}
+ 
+for (let i = 0; i < 300; i++) {
+  const x = (Math.random() - 0.5) * TSIZE * 0.88;
+  const z = (Math.random() - 0.5) * TSIZE * 0.88;
+  if (ht(x, z) > WATER_Y + 1) scene.add(mkTree(x, z));
+}
+ 
+// ── Clouds ────────────────────────────────────────────────────────────────────
+function mkCloud(x, y, z) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
+  const n = 5 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < n; i++) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(3.5 + Math.random() * 2.5, 7, 5), m);
+    mesh.position.set(
+      (Math.random() - 0.5) * 14,
+      (Math.random() - 0.5) * 4,
+      (Math.random() - 0.5) * 8
+    );
+    mesh.scale.y = 0.48;
+    g.add(mesh);
+  }
+  g.position.set(x, y, z);
+  return g;
+}
+for (let i = 0; i < 24; i++) {
+  scene.add(mkCloud(
+    (Math.random() - 0.5) * 750,
+    62 + Math.random() * 55,
+    (Math.random() - 0.5) * 750
+  ));
+}
+ 
+// ── Buildings ────────────────────────────────────────────────────────────────
+function mkBuilding(x, z) {
+  const g = new THREE.Group();
+  const w = 4 + Math.random() * 6;
+  const d = 4 + Math.random() * 6;
+  const h = 6 + Math.random() * 14;
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(0.07, 0.15, 0.55 + Math.random() * 0.2) })
+  );
+  body.position.y = h / 2;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+  // Roof
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.5, 4),
+    new THREE.MeshLambertMaterial({ color: 0x7b3f1e })
+  );
+  roof.position.y = h + 1.25;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  g.add(roof);
+  g.position.set(x, ht(x, z), z);
+  return g;
+}
+const bldgPositions = [
+  [80, 40], [-60, 80], [100, -100], [-120, -50], [50, 150],
+  [-90, 150], [20, -160], [140, 60], [-150, -130], [170, -20]
+];
+bldgPositions.forEach(([x, z]) => scene.add(mkBuilding(x, z)));
+ 
+// ── Drone model ───────────────────────────────────────────────────────────────
+const dg = new THREE.Group();
+dg.rotation.order = 'YXZ';
+ 
+// Body
+const bodyMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(0.55, 0.18, 0.55),
+  new THREE.MeshLambertMaterial({ color: 0x1a1a1a })
+);
+bodyMesh.castShadow = true;
+dg.add(bodyMesh);
+ 
+// Camera dome
+const camDome = new THREE.Mesh(
+  new THREE.SphereGeometry(0.1, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x222222 })
+);
+camDome.rotation.x = Math.PI;
+camDome.position.set(0, -0.09, 0.16);
+dg.add(camDome);
+ 
+// Arms + motors + rotors
+const armMat   = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
+const motorMat = new THREE.MeshLambertMaterial({ color: 0x888888 });
+const rotorMat = new THREE.MeshLambertMaterial({ color: 0x111111, transparent: true, opacity: 0.5 });
+const rotorMeshes = [];
+const ledColors   = [0x00ff55, 0x00ff55, 0xff2200, 0xff2200];
+ 
+[[0.72, 0.72], [-0.72, 0.72], [0.72, -0.72], [-0.72, -0.72]].forEach(([px, pz], i) => {
+  // Arm beam (from centre to motor)
+  const armLen = Math.hypot(px, pz);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.04, armLen), armMat);
+  arm.position.set(px / 2, 0, pz / 2);
+  arm.rotation.y = Math.atan2(px, pz);
+  arm.castShadow = true;
+  dg.add(arm);
+ 
+  // Motor housing
+  const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.09, 8), motorMat);
+  motor.position.set(px, 0, pz);
+  dg.add(motor);
+ 
+  // Rotor disc
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.02, 14), rotorMat);
+  rotor.position.set(px, 0.07, pz);
+  dg.add(rotor);
+  rotorMeshes.push(rotor);
+ 
+  // LED
+  const led = new THREE.Mesh(
+    new THREE.SphereGeometry(0.046, 6, 4),
+    new THREE.MeshBasicMaterial({ color: ledColors[i] })
+  );
+  led.position.set(px, 0.06, pz);
+  dg.add(led);
+});
+ 
+dg.position.set(0, 26, 0);
+scene.add(dg);
+ 
+// ── Physics state ─────────────────────────────────────────────────────────────
+const drone = {
+  pos    : new THREE.Vector3(0, 26, 0),
+  vel    : new THREE.Vector3(),
+  yaw    : 0,
+  pitchV : 0,
+  rollV  : 0,
+  rotSpd : 20,
+  battery: 100          // %
+};
+ 
+// ── Input ─────────────────────────────────────────────────────────────────────
+const keys = {};
+const GAME_KEYS = new Set(['Space', 'ShiftLeft', 'ShiftRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+window.addEventListener('keydown', e => {
+  if (GAME_KEYS.has(e.code)) { keys[e.code] = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+ 
+// ── Compass ───────────────────────────────────────────────────────────────────
+const compEl = document.getElementById('compass');
+compEl.width = compEl.height = 90;
+const ctx = compEl.getContext('2d');
+ 
+function drawCompass(yaw) {
+  ctx.clearRect(0, 0, 90, 90);
+  const cx = 45, cy = 45, r = 42;
+  // Background
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,.52)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.28)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Tick marks
+  for (let i = 0; i < 36; i++) {
+    const a   = i * Math.PI / 18 - yaw;
+    const big = i % 9 === 0;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r);
+    ctx.lineTo(cx + Math.sin(a) * (r - (big ? 9 : 4)), cy - Math.cos(a) * (r - (big ? 9 : 4)));
+    ctx.strokeStyle = big ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.28)';
+    ctx.lineWidth   = big ? 1.6 : 0.8;
+    ctx.stroke();
+  }
+  // Cardinal labels
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ['N', 'O', 'S', 'W'].forEach((d, i) => {
+    const a = i * Math.PI / 2 - yaw;
+    ctx.fillStyle = d === 'N' ? '#ff5555' : '#ddd';
+    ctx.fillText(d, cx + Math.sin(a) * (r - 15), cy - Math.cos(a) * (r - 15));
+  });
+  // Needle
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-yaw);
+  ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(5, 0); ctx.lineTo(0, 7); ctx.lineTo(-5, 0);
+  ctx.closePath(); ctx.fillStyle = '#ff4444'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(5, 0); ctx.lineTo(0, -7); ctx.lineTo(-5, 0);
+  ctx.closePath(); ctx.fillStyle = '#eee'; ctx.fill();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff'; ctx.fill();
+}
+ 
+// ── Direction name ────────────────────────────────────────────────────────────
+const DIR = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+function dirName(yaw) {
+  const deg = (((yaw * 180 / Math.PI) % 360) + 360) % 360;
+  return DIR[Math.round(deg / 45) % 8];
+}
+ 
+// ── Update ────────────────────────────────────────────────────────────────────
+const MAX_ALT = 160;
+let camYaw = 0;
+ 
+function update(dt) {
+  dt = Math.min(dt, 0.05);
+ 
+  // No control when battery dead
+  const alive = drone.battery > 0;
+ 
+  // ── Yaw ──
+  if (alive && keys['KeyA']) drone.yaw += S.rotSpd * dt;
+  if (alive && keys['KeyD']) drone.yaw -= S.rotSpd * dt;
+ 
+  const sy = Math.sin(drone.yaw);
+  const cy = Math.cos(drone.yaw);
+ 
+  // ── Thrust ──
+  if (alive && keys['KeyW']) { drone.vel.x += sy * S.acc * dt; drone.vel.z += cy * S.acc * dt; }
+  if (alive && keys['KeyS']) { drone.vel.x -= sy * S.acc * dt; drone.vel.z -= cy * S.acc * dt; }
+  if (alive && keys['Space'])                             drone.vel.y += S.acc * 1.1 * dt;
+  if (alive && (keys['ShiftLeft'] || keys['ShiftRight'])) drone.vel.y -= S.acc       * dt;
+ 
+  // ── Drag (exponential decay) ──
+  const dfactor = Math.max(0, 1 - S.drag * 0.16 * dt);
+  drone.vel.multiplyScalar(dfactor);
+ 
+  // ── Speed clamp ──
+  const hspd = Math.hypot(drone.vel.x, drone.vel.z);
+  if (hspd > S.maxSpd) {
+    drone.vel.x *= S.maxSpd / hspd;
+    drone.vel.z *= S.maxSpd / hspd;
+  }
+  drone.vel.y = Math.max(-S.maxSpd * 0.6, Math.min(S.maxSpd * 0.8, drone.vel.y));
+ 
+  // ── Integrate ──
+  drone.pos.x += drone.vel.x * dt;
+  drone.pos.y += drone.vel.y * dt;
+  drone.pos.z += drone.vel.z * dt;
+ 
+  // ── Ground collision ──
+  const gy = ht(drone.pos.x, drone.pos.z);
+  if (drone.pos.y < gy + 0.65) {
+    drone.pos.y = gy + 0.65;
+    if (drone.vel.y < 0) drone.vel.y = 0;
+  }
+ 
+  // ── Ceiling ──
+  if (drone.pos.y > MAX_ALT) { drone.pos.y = MAX_ALT; drone.vel.y = 0; }
+ 
+  // ── Boundary ──
+  const bnd = TSIZE * 0.44;
+  drone.pos.x = Math.max(-bnd, Math.min(bnd, drone.pos.x));
+  drone.pos.z = Math.max(-bnd, Math.min(bnd, drone.pos.z));
+ 
+  // ── Visual tilt (local velocity) ──
+  // Transform world velocity to drone-local frame
+  const lFwd   =  drone.vel.x * sy + drone.vel.z * cy; // forward component
+  const lRight =  drone.vel.x * cy - drone.vel.z * sy; // right component
+ 
+  const tgtPitch =  lFwd   / S.maxSpd * 0.32;
+  const tgtRoll  = -lRight / S.maxSpd * 0.22;
+ 
+  drone.pitchV += (tgtPitch - drone.pitchV) * 4.5 * dt;
+  drone.rollV  += (tgtRoll  - drone.rollV)  * 4.5 * dt;
+ 
+  // ── Rotors ──
+  const anyThrust = alive && (keys['Space'] || keys['KeyW'] || keys['KeyS'] ||
+                              keys['ShiftLeft'] || keys['ShiftRight']);
+  const targetRPM = alive ? (anyThrust ? 30 : 22) : 0;
+  drone.rotSpd += (targetRPM - drone.rotSpd) * 2.5 * dt;
+  rotorMeshes.forEach((r, i) => { r.rotation.y += drone.rotSpd * dt * (i % 2 ? -1 : 1); });
+ 
+  // ── Apply to mesh ──
+  dg.position.copy(drone.pos);
+  dg.rotation.set(drone.pitchV, drone.yaw, drone.rollV); // YXZ order
+ 
+  // ── Camera ──
+  camYaw += (drone.yaw - camYaw) * 4.0 * dt;
+  const cs = Math.sin(camYaw), cc = Math.cos(camYaw);
+  camera.position.set(
+    drone.pos.x - cs * S.camDist,
+    drone.pos.y + S.camDist * 0.42 + 1.5,
+    drone.pos.z - cc * S.camDist
+  );
+  camera.lookAt(drone.pos.x, drone.pos.y + 0.6, drone.pos.z);
+ 
+  // ── Battery ──
+  if (alive && anyThrust) {
+    drone.battery = Math.max(0, drone.battery - S.batDrain * 1.8 * dt);
+  } else if (alive) {
+    drone.battery = Math.max(0, drone.battery - S.batDrain * 0.4 * dt);
+  }
+  const batPct = drone.battery;
+  const batBar = document.getElementById('bat-bar');
+  batBar.style.width = batPct.toFixed(1) + '%';
+  batBar.style.background = batPct > 40 ? '#43a047' : batPct > 20 ? '#ffa000' : '#e53935';
+  document.getElementById('bat-pct').textContent = Math.round(batPct) + '%';
+ 
+  // ── HUD ──
+  const altAGL = Math.max(0, drone.pos.y - gy);
+  const kph    = hspd * 3.6;
+  document.getElementById('h-alt').textContent = altAGL.toFixed(1);
+  document.getElementById('h-spd').textContent = kph.toFixed(1);
+  document.getElementById('h-dir').textContent = dirName(drone.yaw);
+  document.getElementById('altbar').style.height =
+    Math.min(100, altAGL / MAX_ALT * 100).toFixed(1) + '%';
+ 
+  drawCompass(drone.yaw);
+}
+ 
+// ── Render loop ───────────────────────────────────────────────────────────────
+let last = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  update((t - last) / 1000);
+  last = t;
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
+ 
+// ── Resize ────────────────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
